@@ -8,7 +8,9 @@
     "url": "https://www.webshare.io/"
   },
   "homepage": "https://github.com/webshare-proxy/skills",
+  "privacyPolicyUrl": "https://www.webshare.io/privacy-policy",
   "repository": "https://github.com/webshare-proxy/skills",
   "license": "MIT",
+  "icon": ".claude-plugin/icon.png",
   "keywords": ["webshare", "proxies", "scraping", "proxy-management", "cost-optimization"]
 }
