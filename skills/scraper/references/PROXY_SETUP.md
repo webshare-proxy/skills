@@ -34,7 +34,8 @@ PROXY_PASSWORD=your_webshare_password
 ### Webshare Rotating Proxy Setup
 
 With the `webshare` CLI installed (`brew install webshare-proxy/tap/webshare`)
-and `WEBSHARE_API_KEY` exported, build the rotating endpoint in one line:
+and signed in (`webshare login`, or `WEBSHARE_API_KEY` exported), build the
+rotating endpoint in one line:
 
 ```bash
 # Full rotating proxy URL (credentials fetched from your proxy config)
@@ -58,12 +59,15 @@ Without the CLI, do it manually:
 For multiple static proxies, dump your list with the CLI:
 
 ```bash
-# address:port:username:password lines
-webshare proxies list > proxies.txt
+# The whole list as address:port:username:password lines
+webshare proxies download -o proxies.txt
 
 # Or filtered by country
-webshare proxies list --country us,fr > proxies.txt
+webshare proxies download --country us,fr -o proxies.txt
 ```
+
+(`webshare proxies list > proxies.txt` stops at 100 proxies unless you add
+`--limit 0`.)
 
 Or create a `proxies.txt` file by hand:
 
