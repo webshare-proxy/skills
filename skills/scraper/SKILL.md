@@ -128,7 +128,7 @@ Create each file using the templates, adapting them to the user's chosen storage
 stealth mode preference.
 
 For Python projects, you can also use the init script:
-`python scripts/init_project.py <name> --storage <csv|json|db> [--stealth]`
+`python scripts/init_project.py <name> --storage <csv|json|db> [--patchright]`
 
 For Node.js projects, create the structure directly using the Write tool based on the
 templates in `references/NODE_TEMPLATES.md`.
