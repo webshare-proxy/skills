@@ -31,7 +31,9 @@ description: >
   What the skill does and when an agent should use it. This becomes the
   catalog's short description.
 license: MIT
-allowed-tools: ...          # least privilege — list only what the skill needs
+allowed-tools: ...          # pre-approved, so read-only commands only
+disallowed-tools: ...       # optional: what Claude Code must not run while
+                            # the skill is active (see spend-audit)
 metadata:
   category: proxy-management   # one of: proxy-management, scraping,
                                # cost-optimization, account
@@ -54,17 +56,25 @@ the same PR and say why.
 
 - **Use `webshare` CLI commands, not raw HTTP.** The CLI is substantially
   more reliable for an agent to execute than hand-rolled curl against the
-  API. If the CLI can't do something the skill needs, say so explicitly in
-  the skill (a "will not do" entry) rather than falling back to the API —
-  and consider opening an issue on
+  API. If the CLI can't do something the skill needs, use the Webshare MCP
+  tool for it (as `proxy-optimizer` does for per-IP replacement) or say so
+  in a "will not do" entry, rather than falling back to the API, and
+  consider opening an issue on
   [webshare-cli](https://github.com/webshare-proxy/webshare-cli).
+- **Work without the CLI too.** In Claude apps that have no shell, the
+  plugin's Webshare MCP is the only way in. Give the MCP tool for each step,
+  and say which actions need the CLI.
 - **State the contract up front.** Every skill has a
   "What this skill does / needs / will not do" section: what it does, what it
   requires (CLI, API key, MCP, plan features), and what it refuses to do.
 - **Confirm before mutations.** Anything that spends money, consumes quota,
-  or replaces proxies gets an explicit user confirmation in the workflow.
-- **Never print the API key.** The CLI reads `WEBSHARE_API_KEY` from the
-  environment.
+  or replaces proxies gets an explicit user confirmation in the workflow, in
+  chat. The CLI can't prompt in an agent's shell, so after the user says yes
+  the command runs with `--yes`. Keep those commands out of `allowed-tools`
+  so Claude Code asks for permission as well.
+- **Never print credentials.** The CLI keeps its `webshare login` in the
+  system keychain or reads `WEBSHARE_API_KEY` from the environment; proxy
+  passwords stay out of chat too.
 
 ## The catalog index
 
@@ -88,7 +98,13 @@ a malformed skill fails the build instead of breaking the catalog page.
 pip install pyyaml jsonschema
 python3 scripts/build_metadata.py --check     # frontmatter + schema
 python3 scripts/check_cli_commands.py         # every webshare command exists
+python3 scripts/check_manifests.py            # plugin manifests agree
+python3 -m unittest discover -s tests         # script tests
+claude plugin validate . --strict             # Claude plugin directory checks
 ```
+
+Scripts must run on Python 3.10, the oldest version the skills promise. CI
+compiles them with 3.10.
 
 `check_cli_commands.py` needs the `webshare` binary
 (`brew install webshare-proxy/tap/webshare`, or
@@ -96,6 +112,16 @@ python3 scripts/check_cli_commands.py         # every webshare command exists
 `--cli "$(go env GOPATH)/bin/webshare-cli"`). It extracts every `webshare ...`
 invocation from your skill's fenced code blocks and scripts and fails on
 commands or flags the CLI doesn't have.
+
+## Releasing
+
+Bump `version` in all three manifests (`.claude-plugin/plugin.json`,
+`.github/plugin/plugin.json` and `gemini-extension.json`) in every PR that
+changes what users get. Claude Code keeps installed users on their cached
+copy until that string changes, so a commit without a bump never reaches
+them. `scripts/check_manifests.py` fails CI when the three disagree. After
+merging, tag the release (`git tag -a v1.2.0 -m v1.2.0 && git push origin
+v1.2.0`).
 
 ## Verification bar
 

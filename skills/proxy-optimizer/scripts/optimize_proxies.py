@@ -6,8 +6,9 @@ Tests all proxies in a Webshare plan against a target URL, identifies which
 proxies/countries/ASNs are blocked, and outputs a structured report that an
 AI agent can use to drive replacements via the Webshare MCP.
 
-Plan and proxy data come from the webshare CLI (which reads WEBSHARE_API_KEY);
-only the target-site probes talk to the network directly.
+Plan and proxy data come from the webshare CLI (signed in with
+`webshare login`, or WEBSHARE_API_KEY); only the target-site probes talk to
+the network directly. Runs on Python 3.10+.
 
 Usage:
     python optimize_proxies.py --target https://example.com
@@ -17,15 +18,16 @@ Usage:
 
 import argparse
 import json
+import random
 import shutil
+import ssl
 import subprocess
 import sys
 import time
-import urllib.request
 import urllib.error
-import ssl
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import urllib.request
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 def cli_json(*args):
@@ -38,7 +40,7 @@ def cli_json(*args):
               file=sys.stderr)
         sys.exit(1)
     result = subprocess.run([cli, *args, "--json"],
-                            capture_output=True, text=True, timeout=120)
+                            capture_output=True, text=True, timeout=300)
     if result.returncode != 0:
         print(f"ERROR: webshare {' '.join(args)} failed: "
               f"{result.stderr.strip()}", file=sys.stderr)
@@ -47,22 +49,31 @@ def cli_json(*args):
 
 
 def fetch_all_proxies(plan_id):
+    # `proxies list` stops at 100 proxies unless --limit 0 asks for all.
     proxies = cli_json("proxies", "list", "--plan", str(plan_id),
-                       "--mode", "direct")
+                       "--mode", "direct", "--limit", "0")
     # Residential pools have no per-proxy address; those can't be probed.
     return [p for p in proxies if p.get("proxy_address")]
 
 
-def get_active_plan():
+def pick_plan(plan_id):
+    """Return the plan to test: the one asked for, or the only active one."""
+    if plan_id:
+        return cli_json("plans", "show", str(plan_id))
     plans = cli_json("plans", "list")
     active = [p for p in plans if p.get("status") == "active"]
-    for plan in active:
-        if plan.get("monthly_price", 0) > 0:
-            return plan
-    if active:
+    if len(active) == 1:
         return active[0]
-    print("ERROR: No active plan found", file=sys.stderr)
-    sys.exit(1)
+    if not active:
+        print("ERROR: No active plan found", file=sys.stderr)
+        sys.exit(1)
+    print("ERROR: the account has several active plans; pass --plan-id with "
+          "one of:", file=sys.stderr)
+    for p in active:
+        print(f"  {p['id']}: {p.get('proxy_type', '?')}/"
+              f"{p.get('proxy_subtype', '?')}, "
+              f"{p.get('proxy_count', '?')} proxies", file=sys.stderr)
+    sys.exit(2)
 
 
 def test_proxy(proxy, target_url, timeout):
@@ -81,53 +92,30 @@ def test_proxy(proxy, target_url, timeout):
     https_handler = urllib.request.HTTPSHandler(context=ctx)
     opener = urllib.request.build_opener(handler, https_handler)
 
+    base = {
+        "proxy_address": ip,
+        "port": port,
+        "country_code": proxy["country_code"],
+        "city_name": proxy.get("city_name", ""),
+        "asn_name": proxy.get("asn_name", ""),
+        "asn_number": proxy.get("asn_number"),
+    }
     start = time.time()
     try:
         req = urllib.request.Request(target_url)
         req.add_header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
         resp = opener.open(req, timeout=timeout)
-        elapsed = time.time() - start
         status = resp.getcode()
-        return {
-            "proxy_address": ip,
-            "port": port,
-            "country_code": proxy["country_code"],
-            "city_name": proxy.get("city_name", ""),
-            "asn_name": proxy.get("asn_name", ""),
-            "asn_number": proxy.get("asn_number"),
-            "success": 200 <= status < 400,
-            "status_code": status,
-            "latency_ms": round(elapsed * 1000),
-            "error": None,
-        }
+        return {**base, "success": 200 <= status < 400, "status_code": status,
+                "latency_ms": round((time.time() - start) * 1000), "error": None}
     except urllib.error.HTTPError as e:
-        elapsed = time.time() - start
-        return {
-            "proxy_address": ip,
-            "port": port,
-            "country_code": proxy["country_code"],
-            "city_name": proxy.get("city_name", ""),
-            "asn_name": proxy.get("asn_name", ""),
-            "asn_number": proxy.get("asn_number"),
-            "success": False,
-            "status_code": e.code,
-            "latency_ms": round(elapsed * 1000),
-            "error": f"HTTP {e.code}: {e.reason}",
-        }
+        return {**base, "success": False, "status_code": e.code,
+                "latency_ms": round((time.time() - start) * 1000),
+                "error": f"HTTP {e.code}: {e.reason}"}
     except Exception as e:
-        elapsed = time.time() - start
-        return {
-            "proxy_address": ip,
-            "port": port,
-            "country_code": proxy["country_code"],
-            "city_name": proxy.get("city_name", ""),
-            "asn_name": proxy.get("asn_name", ""),
-            "asn_number": proxy.get("asn_number"),
-            "success": False,
-            "status_code": None,
-            "latency_ms": round(elapsed * 1000),
-            "error": str(e),
-        }
+        return {**base, "success": False, "status_code": None,
+                "latency_ms": round((time.time() - start) * 1000),
+                "error": str(e)}
 
 
 def analyze_results(results):
@@ -140,83 +128,75 @@ def analyze_results(results):
         ip = r["proxy_address"]
         cc = r["country_code"]
         asn = r["asn_number"]
-        asn_name = r["asn_name"]
         subnet = ".".join(ip.split(".")[:3]) + ".0/24"
 
         by_country[cc]["total"] += 1
         by_asn[asn]["total"] += 1
-        by_asn[asn]["name"] = asn_name
+        by_asn[asn]["name"] = r["asn_name"]
         by_subnet[subnet]["total"] += 1
 
         if not r["success"]:
-            by_country[cc]["failed"] += 1
-            by_country[cc]["ips"].append(ip)
-            by_asn[asn]["failed"] += 1
-            by_asn[asn]["ips"].append(ip)
-            by_subnet[subnet]["failed"] += 1
-            by_subnet[subnet]["ips"].append(ip)
+            for group in (by_country[cc], by_asn[asn], by_subnet[subnet]):
+                group["failed"] += 1
+                group["ips"].append(ip)
             failed_ips.append(ip)
+
+    def problems(groups, key=str):
+        found = {
+            key(k): {
+                **({"name": d["name"]} if "name" in d else {}),
+                "total": d["total"],
+                "failed": d["failed"],
+                "failure_rate": round(d["failed"] / d["total"] * 100, 1),
+                "failed_ips": d["ips"],
+            }
+            for k, d in groups.items()
+            if d["failed"] > 0
+        }
+        return dict(sorted(found.items(), key=lambda x: x[1]["failure_rate"], reverse=True))
 
     total = len(results)
     failed = len(failed_ips)
-    success_rate = round((total - failed) / total * 100, 1) if total else 0
-
-    problem_countries = {
-        cc: {
-            "total": d["total"],
-            "failed": d["failed"],
-            "failure_rate": round(d["failed"] / d["total"] * 100, 1),
-            "failed_ips": d["ips"],
-        }
-        for cc, d in by_country.items()
-        if d["failed"] > 0
-    }
-
-    problem_asns = {
-        str(asn): {
-            "name": d["name"],
-            "total": d["total"],
-            "failed": d["failed"],
-            "failure_rate": round(d["failed"] / d["total"] * 100, 1),
-            "failed_ips": d["ips"],
-        }
-        for asn, d in by_asn.items()
-        if d["failed"] > 0
-    }
-
-    problem_subnets = {
-        subnet: {
-            "total": d["total"],
-            "failed": d["failed"],
-            "failure_rate": round(d["failed"] / d["total"] * 100, 1),
-            "failed_ips": d["ips"],
-        }
-        for subnet, d in by_subnet.items()
-        if d["failed"] > 0
-    }
-
-    problem_countries = dict(sorted(problem_countries.items(), key=lambda x: x[1]["failure_rate"], reverse=True))
-    problem_asns = dict(sorted(problem_asns.items(), key=lambda x: x[1]["failure_rate"], reverse=True))
-    problem_subnets = dict(sorted(problem_subnets.items(), key=lambda x: x[1]["failure_rate"], reverse=True))
-
     return {
         "total_proxies": total,
         "failed_proxies": failed,
-        "success_rate": success_rate,
+        "success_rate": round((total - failed) / total * 100, 1) if total else 0,
         "failed_ips": failed_ips,
-        "problem_countries": problem_countries,
-        "problem_asns": problem_asns,
-        "problem_subnets": problem_subnets,
+        "problem_countries": problems(by_country),
+        "problem_asns": problems(by_asn),
+        "problem_subnets": problems(by_subnet),
     }
 
 
-def build_recommendations(analysis, plan):
-    recs = []
-    replacements_available = plan.get("proxy_replacements_available", 0)
+def clean_asns_by_country(results):
+    """Map country -> ASNs that passed every test there, most-tested first.
 
+    An ASN is only offered for a country when every tested proxy on it sits
+    in that country, so replacing with it shouldn't move proxies abroad.
+    """
+    stats = defaultdict(lambda: {"total": 0, "failed": 0})
+    countries = defaultdict(set)
+    for r in results:
+        if r["asn_number"] is None:
+            continue
+        countries[r["asn_number"]].add(r["country_code"])
+        s = stats[r["asn_number"]]
+        s["total"] += 1
+        if not r["success"]:
+            s["failed"] += 1
+
+    clean = defaultdict(list)
+    for asn, s in sorted(stats.items(), key=lambda kv: -kv[1]["total"]):
+        if s["failed"] == 0 and len(countries[asn]) == 1:
+            clean[next(iter(countries[asn]))].append(asn)
+    return clean
+
+
+def build_recommendations(analysis, results, plan):
     if analysis["failed_proxies"] == 0:
-        return recs
+        return {}
 
+    recs = []
     for asn_id, data in analysis["problem_asns"].items():
         if data["failure_rate"] == 100 and data["total"] >= 2:
             recs.append({
@@ -253,55 +233,56 @@ def build_recommendations(analysis, plan):
             "count": len(remaining),
         })
 
-    total_to_replace = sum(r["count"] for r in recs)
+    # Worst first: whole blocked ASNs, then blocked subnets, then the rest.
+    # Credits cap how many get replaced, so the order decides what's left out.
+    ordered = list(dict.fromkeys(ip for r in recs for ip in r["ips_to_replace"]))
+    credits = plan.get("proxy_replacements_available") or 0
+    selected = ordered[:credits]
+
     return {
         "recommendations": recs,
-        "total_ips_to_replace": total_to_replace,
-        "replacement_credits_available": replacements_available,
-        "can_replace_all": total_to_replace <= replacements_available,
-        "mcp_actions": build_mcp_actions(analysis, recs),
+        "total_ips_to_replace": len(ordered),
+        "replacement_credits_available": credits,
+        "can_replace_all": len(ordered) <= credits,
+        "ips_within_credits": len(selected),
+        "mcp_actions": build_mcp_actions(plan["id"], selected, results),
     }
 
 
-def build_mcp_actions(analysis, recs):
-    all_ips = []
-    for r in recs:
-        all_ips.extend(r["ips_to_replace"])
-
-    if not all_ips:
+def build_mcp_actions(plan_id, ips, results):
+    """One create_proxy_replacement call per country, as the tool takes one
+    destination per call. Each starts as a dry run with the first candidate;
+    the rest are fallbacks if the dry run can't fill the replacement."""
+    if not ips:
         return []
+    by_ip = {r["proxy_address"]: r for r in results}
+    clean = clean_asns_by_country(results)
+    by_country = defaultdict(list)
+    for ip in ips:
+        by_country[by_ip[ip]["country_code"]].append(ip)
 
-    working_countries = []
-    for cc, data in analysis.get("problem_countries", {}).items():
-        if data["failure_rate"] < 50:
-            working_countries.append(cc)
-
-    if not working_countries:
-        replace_with = [{"type": "any"}]
-    else:
-        replace_with = [{"type": "country", "country_code": cc} for cc in working_countries[:3]]
-
-    return [
-        {
+    actions = []
+    for cc, cc_ips in by_country.items():
+        candidates = [f"AS{asn}" for asn in clean.get(cc, [])[:2]] + [cc]
+        actions.append({
             "tool": "create_proxy_replacement",
-            "description": f"Replace {len(all_ips)} failing proxies",
+            "description": f"Replace {len(cc_ips)} failing {cc} proxies",
+            "country_code": cc,
             "params": {
-                "to_replace": {
-                    "type": "ip_address",
-                    "ip_addresses": all_ips,
-                },
-                "replace_with": replace_with,
+                "plan_id": plan_id,
+                "to_replace": ",".join(cc_ips),
+                "replace_with": candidates[0],
                 "dry_run": True,
             },
-            "note": "Run with dry_run=true first, then confirm with the user before setting dry_run=false",
-        }
-    ]
+            "replace_with_candidates": candidates,
+        })
+    return actions
 
 
 def main():
     parser = argparse.ArgumentParser(description="Test proxies against a target site and find what to replace")
     parser.add_argument("--target", required=True, help="Target URL to test proxies against")
-    parser.add_argument("--plan-id", type=int, help="Webshare plan ID (auto-detected if omitted)")
+    parser.add_argument("--plan-id", type=int, help="Webshare plan ID (required when the account has several active plans)")
     parser.add_argument("--timeout", type=int, default=15, help="Request timeout in seconds (default: 15)")
     parser.add_argument("--workers", type=int, default=10, help="Concurrent test workers (default: 10)")
     parser.add_argument("--sample", type=int, help="Test only N random proxies instead of all")
@@ -309,10 +290,7 @@ def main():
 
     print(f"Target: {args.target}", file=sys.stderr)
 
-    if args.plan_id:
-        plan = cli_json("plans", "show", str(args.plan_id))
-    else:
-        plan = get_active_plan()
+    plan = pick_plan(args.plan_id)
     plan_id = plan["id"]
     print(f"Plan: {plan_id} ({plan.get('proxy_type', '?')}/{plan.get('proxy_subtype', '?')}, {plan.get('proxy_count', '?')} proxies, {plan.get('proxy_replacements_available', 0)} replacement credits)", file=sys.stderr)
 
@@ -321,7 +299,6 @@ def main():
     print(f"Found {len(proxies)} proxies", file=sys.stderr)
 
     if args.sample and args.sample < len(proxies):
-        import random
         proxies = random.sample(proxies, args.sample)
         print(f"Sampling {args.sample} proxies", file=sys.stderr)
 
@@ -339,7 +316,7 @@ def main():
             print(f"  [{done}/{len(proxies)}] {result['proxy_address']} ({result['country_code']}) -> {status} {result.get('error') or result.get('status_code', '')} ({result['latency_ms']}ms)", file=sys.stderr)
 
     analysis = analyze_results(results)
-    recommendations = build_recommendations(analysis, plan)
+    recommendations = build_recommendations(analysis, results, plan)
 
     output = {
         "target": args.target,
@@ -360,16 +337,20 @@ def main():
 
     print(json.dumps(output, indent=2))
 
-    print(f"\n--- Summary ---", file=sys.stderr)
+    print("\n--- Summary ---", file=sys.stderr)
     print(f"Success rate: {analysis['success_rate']}% ({analysis['total_proxies'] - analysis['failed_proxies']}/{analysis['total_proxies']})", file=sys.stderr)
     if analysis["failed_proxies"] > 0:
         print(f"Failed proxies: {analysis['failed_proxies']}", file=sys.stderr)
         if analysis["problem_countries"]:
-            print(f"Problem countries: {', '.join(f'{cc} ({d['failure_rate']}%)' for cc, d in analysis['problem_countries'].items())}", file=sys.stderr)
+            countries = ", ".join(f"{cc} ({d['failure_rate']}%)" for cc, d in analysis["problem_countries"].items())
+            print(f"Problem countries: {countries}", file=sys.stderr)
         if analysis["problem_asns"]:
-            print(f"Problem ASNs: {', '.join(f'{d['name']} ({d['failure_rate']}%)' for d in analysis['problem_asns'].values())}", file=sys.stderr)
-        if recommendations and recommendations.get("mcp_actions"):
-            print(f"\nRecommended MCP action: replace {recommendations['total_ips_to_replace']} proxies ({recommendations['replacement_credits_available']} credits available)", file=sys.stderr)
+            asns = ", ".join(f"{d['name']} ({d['failure_rate']}%)" for d in analysis["problem_asns"].values())
+            print(f"Problem ASNs: {asns}", file=sys.stderr)
+        if recommendations.get("mcp_actions"):
+            print(f"\nRecommended MCP action: replace {recommendations['ips_within_credits']} of {recommendations['total_ips_to_replace']} failing proxies ({recommendations['replacement_credits_available']} credits available)", file=sys.stderr)
+        elif recommendations:
+            print("\nNo replacement credits left on this plan.", file=sys.stderr)
     else:
         print("All proxies working — no action needed.", file=sys.stderr)
 
