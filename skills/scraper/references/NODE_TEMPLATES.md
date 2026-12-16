@@ -6,14 +6,14 @@ Standard mode:
 ```bash
 npm init -y
 npm install playwright dotenv
-npx playwright install chromium
+npx --no playwright install chromium   # the copy npm just installed
 ```
 
-For stealth mode, use `patchright` instead of `playwright`:
+With patchright, install it instead of `playwright`:
 ```bash
 npm init -y
 npm install patchright dotenv
-npx patchright install chromium
+npx --no patchright install chromium
 ```
 
 For SQLite storage, also install:
@@ -317,7 +317,7 @@ Initialize and install deps via commands rather than hardcoding versions:
 ```bash
 npm init -y
 npm install playwright dotenv
-# or for stealth: npm install patchright dotenv
+# or, with patchright: npm install patchright dotenv
 # for SQLite: npm install better-sqlite3
 ```
 
@@ -327,12 +327,12 @@ Then add these scripts to the generated `package.json`:
 {
   "scripts": {
     "scrape": "node scrapers/example.js",
-    "install-browser": "npx playwright install chromium"
+    "install-browser": "playwright install chromium"
   }
 }
 ```
 
-For stealth mode, change the install-browser script to `npx patchright install chromium`.
+With patchright, change the install-browser script to `patchright install chromium`.
 
 ## .env.example
 

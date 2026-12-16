@@ -8,7 +8,7 @@ and any agent that supports the open Agent Skills standard.
 |---|---|---|
 | [`proxy-manager`](./skills/proxy-manager) | proxy-management | Manage a Webshare account with the `webshare` CLI: list/download proxies, build proxy URLs, IP allowlists, config, usage, buying more |
 | [`proxy-optimizer`](./skills/proxy-optimizer) | proxy-management | Test your proxies against a specific target site, find blocked IPs by country/ASN/subnet, and replace exactly those |
-| [`scraper`](./skills/scraper) | scraping | Build production-ready Playwright scrapers (Python or Node.js) with proxy support, stealth mode, and data storage |
+| [`scraper`](./skills/scraper) | scraping | Build production-ready Playwright scrapers (Python or Node.js) with proxy support, an optional patchright browser, and data storage |
 | [`spend-audit`](./skills/spend-audit) | cost-optimization | Read-only audit of what you pay for vs. what you use, with dollar-quantified right-sizing recommendations |
 
 ## What is a skill?
@@ -117,6 +117,10 @@ top of its `SKILL.md`.
 - **`scraper`** writes a project to your disk, installs its packages
   (Playwright or patchright) from PyPI or npm when you ask it to run the
   project, and loads the site you give it in a browser, through your proxies.
+  The scrapers it generates send an `X-Webshare-Source` header with every
+  request to the sites they scrape, naming the skill and the model that wrote
+  the scraper (for example `WebshareSkill/1.0 (LLM; Claude/Opus-4.7)`). It is
+  set once, in the generated browser setup.
 - **`spend-audit`** is read-only: it only pre-approves read-only commands,
   and in Claude Code every CLI command and MCP tool that changes the account
   is blocked while it runs (`disallowed-tools`).
