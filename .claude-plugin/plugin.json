@@ -1,7 +1,7 @@
 {
   "name": "webshare",
   "displayName": "Webshare Skills",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Official Webshare proxy skills: manage proxies with the webshare CLI, optimize a pool for a target site, build Playwright scrapers, and audit proxy spend.",
   "author": {
     "name": "Webshare",
