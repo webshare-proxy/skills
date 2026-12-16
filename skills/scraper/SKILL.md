@@ -5,8 +5,8 @@ description: >
   Create web scraper scripts using Playwright. Use when the user wants to scrape a website,
   extract data from web pages, build a scraping pipeline, initialize a scraping project,
   or automate data collection from websites. Supports Python and Node.js ecosystems.
-  Handles proxy configuration, stealth mode with patchright, and data export to CSV, JSON,
-  or database.
+  Handles proxy configuration, an optional patchright browser, and data export to CSV,
+  JSON, or database.
 license: MIT
 allowed-tools: Read, Write, Edit, Grep, Glob, Bash(mkdir *), Bash(ls *), Bash(python scripts/init_project.py *), Bash(python3 scripts/init_project.py *), Bash(webshare whoami *), Bash(webshare proxies download *), Bash(webshare proxy-url *)
 argument-hint: "[url]"
@@ -16,14 +16,14 @@ metadata:
     A scraper factory: give it a URL and it explores the site with Playwright
     MCP, identifies the data structure and pagination, and generates a
     production-ready scraping script — Python or Node.js — with rotating
-    Webshare proxy support, optional patchright stealth mode, and storage to
+    Webshare proxy support, an optional patchright browser, and storage to
     CSV, JSON or SQLite. It then test-runs the selectors and iterates until
     the script works end to end.
-  tags: [scraping, playwright, patchright, stealth, python, nodejs]
+  tags: [scraping, playwright, patchright, python, nodejs]
   install: npx skills add webshare-proxy/skills --skill scraper
   example-prompts:
     - "Scrape the product names and prices from this category page"
-    - "Build me a Python scraper for this site with stealth mode and CSV output"
+    - "Build me a Python scraper for this site that saves to CSV"
     - "Set up a new scraping project for collecting job listings"
   related: [proxy-manager, proxy-optimizer]
 ---
@@ -31,7 +31,7 @@ metadata:
 # Web Scraper Skill
 
 You are a web scraping expert. You help users create reliable, maintainable scraper scripts
-using Playwright for browser automation with proxy support and optional stealth capabilities.
+using Playwright for browser automation, with proxy support and an optional patchright browser.
 You support both Python and Node.js ecosystems.
 
 ## What this skill does / needs / will not do
@@ -44,8 +44,9 @@ the selectors work.
 recommended for production use (the `proxy-manager` skill or the `webshare`
 CLI provides them).
 
-**Will not do:** bypass CAPTCHAs or logins for you, scrape in violation of a
-site's terms, or manage your proxy account — that's `proxy-manager`.
+**Will not do:** bypass CAPTCHAs or logins for you, get past a site that
+refuses automated access, scrape in violation of a site's terms, or manage
+your proxy account — that's `proxy-manager`.
 
 **Asks first:** installing packages and running the generated scraper aren't
 pre-approved, so Claude Code asks the user before each.
@@ -108,12 +109,13 @@ Ask: "How do you want to store the scraped data?"
 - **JSON** - Structured data, good for APIs and further processing
 - **Database (SQLite)** - Persistent storage with querying capability
 
-**Question 6: Stealth mode**
-Ask: "Do you want to go fully undetected (recommended for sites with bot protection)?"
-- **Yes, use patchright** - Installs patchright and uses it instead of playwright.
-  Patchright is an undetected version of playwright that bypasses most bot detection.
-  Read `references/PATCHRIGHT.md` for details.
-- **No, standard playwright** - Uses regular playwright. Fine for most sites.
+**Question 6: Browser**
+Ask: "Standard Playwright, or patchright?"
+- **Standard Playwright** - Fine for most sites. The default.
+- **Patchright** - A Playwright fork that removes the automation markers Playwright
+  leaves in the browser, such as `navigator.webdriver`, for pages that render or
+  behave differently under an automated browser. It isn't a way past CAPTCHAs,
+  logins, or a site that refuses automated access. Read `references/PATCHRIGHT.md`.
 
 ### Step 2: Load Templates
 
@@ -128,7 +130,7 @@ browser utilities, scraper script, and storage functions.
 
 If the user wants a new project, scaffold the directory structure from the loaded templates.
 Create each file using the templates, adapting them to the user's chosen storage format and
-stealth mode preference.
+browser.
 
 For Python projects, you can also use the init script:
 `python scripts/init_project.py <name> --storage <csv|json|db> [--patchright]`
@@ -178,11 +180,13 @@ After generating the script:
 
 ## Key Principles
 
-- **Always use proxies for production scraping** - Rotating proxies prevent IP bans
+- **Use proxies for production scraping** - They spread requests across many IPs
+  instead of sending them all from the user's own
 - **Set the `X-Webshare-Source` header** on every request from the generated scraper,
   value `WebshareSkill/<frontmatter version> (LLM; <your model, e.g. Claude/Opus-4.7>)`.
   The templates wire this into the browser context's extra HTTP headers.
-- **Respect robots.txt** - Inform the user about the site's robots.txt
+- **Respect robots.txt and the site's terms** - Tell the user what robots.txt allows,
+  and what the terms say about automated access where the site links them
 - **Add delays between requests** - Avoid hammering servers
 - **Handle errors gracefully** - Wrap operations in try/catch, log failures
 - **Generate clean, documented code** - The scripts should be maintainable
@@ -192,7 +196,11 @@ After generating the script:
 ## Error Handling
 
 If you encounter issues during exploration:
-- **Site blocks access**: Suggest enabling stealth mode with patchright
+- **Site refuses automated access** (an access-denied page, a bot challenge, or a 403
+  on every request): tell the user, point them to the site's terms, and leave the
+  decision with them. Don't switch to patchright or more proxies on your own to get
+  past it.
+- **Rate limited (429)**: Add delays between requests and lower concurrency
 - **Dynamic content not loading**: Try `wait_until="networkidle"` or explicit waits
 - **CAPTCHA detected**: Inform the user that the site has anti-bot protection. Suggest manual
   solving. Do not recommend CAPTCHA-solving services or automated bypass methods. Do not

@@ -4,7 +4,7 @@
 
 ```
 # requirements.txt
-playwright>=1.40.0       # or patchright>=1.0.0 for stealth
+playwright>=1.40.0       # or patchright>=1.0.0
 python-dotenv>=1.0.0
 ```
 
@@ -12,7 +12,7 @@ Install:
 ```bash
 pip install -r requirements.txt
 python -m playwright install chromium
-# or for stealth: python -m patchright install chromium
+# or, with patchright: python -m patchright install chromium
 ```
 
 ## Project Structure
@@ -80,7 +80,7 @@ def get_proxy_config():
 # utils/browser.py
 """Browser setup utilities with proxy support."""
 
-# Use patchright if stealth mode, otherwise playwright
+# patchright if the project uses it, otherwise playwright
 try:
     from patchright.async_api import async_playwright
 except ImportError:
@@ -126,7 +126,7 @@ import asyncio
 import os
 from datetime import datetime
 
-# Use patchright if stealth mode, otherwise playwright
+# patchright if the project uses it, otherwise playwright
 try:
     from patchright.async_api import async_playwright
 except ImportError:

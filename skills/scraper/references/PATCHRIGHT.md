@@ -1,23 +1,22 @@
-# Patchright - Undetected Playwright
+# Patchright
 
 ## What is Patchright?
 
-[Patchright](https://github.com/nickoala/patchright) is a patched version of Playwright that
-bypasses most bot detection systems. It modifies Playwright's browser automation to avoid
-common detection fingerprints like:
+[Patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright) is a fork of Playwright with
+the same API. It removes markers that Playwright leaves in an automated browser, such as:
 
-- `navigator.webdriver` flag
-- Automation-related JavaScript properties
-- Chrome DevTools Protocol detection
-- Headless browser detection signatures
+- the `navigator.webdriver` flag
+- automation-related JavaScript properties
+- traces of the Chrome DevTools Protocol connection
 
-## When to Use
+## When to use it
 
-Use patchright when:
-- The target site uses Cloudflare, DataDome, or similar bot protection
-- You get blocked or see CAPTCHAs with regular Playwright
-- The site checks for automation fingerprints
-- You need to appear as a regular browser user
+Offer patchright when a page renders or behaves differently under standard Playwright than
+in a regular Chrome, for example when content or layout only appears in a regular browser.
+
+It is not a way past CAPTCHAs, logins, or a site that refuses automated access. If a site
+blocks the scraper, tell the user and point them to the site's terms instead of switching
+to patchright to get around it.
 
 ## Python Setup
 
@@ -32,11 +31,11 @@ Drop-in replacement -- just change the import:
 # Standard playwright
 # from playwright.async_api import async_playwright
 
-# Patchright (undetected)
+# Patchright
 from patchright.async_api import async_playwright
 ```
 
-### Auto-fallback pattern (Python)
+### Fallback pattern (Python)
 
 ```python
 try:
@@ -58,11 +57,11 @@ Drop-in replacement -- just change the require:
 // Standard playwright
 // const { chromium } = require("playwright");
 
-// Patchright (undetected)
+// Patchright
 const { chromium } = require("patchright");
 ```
 
-### Auto-fallback pattern (Node.js)
+### Fallback pattern (Node.js)
 
 ```javascript
 let playwright;
@@ -73,17 +72,13 @@ try {
 }
 ```
 
-## Combined with Proxies
+## Proxies
 
-For maximum stealth, combine patchright with rotating proxies. The API is identical to
-Playwright in both Python and Node.js -- just swap the import/require.
+Patchright takes the same `proxy` launch and context options as Playwright, so the proxy
+wiring in `PROXY_SETUP.md` works unchanged.
 
-## Detection Test
+## Checking which browser is running
 
-Test your stealth setup against common detection sites:
-
-```
-https://bot.sannysoft.com/
-```
-
-Navigate to the page and check `navigator.webdriver` -- it should be `false` or `undefined`.
+To confirm the generated scraper picked up patchright rather than falling back to
+Playwright, evaluate `navigator.webdriver` in the page: it is `true` under Playwright and
+`false` or `undefined` under patchright.

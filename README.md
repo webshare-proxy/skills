@@ -8,7 +8,7 @@ and any agent that supports the open Agent Skills standard.
 |---|---|---|
 | [`proxy-manager`](./skills/proxy-manager) | proxy-management | Manage a Webshare account with the `webshare` CLI: list/download proxies, build proxy URLs, IP allowlists, config, usage, buying more |
 | [`proxy-optimizer`](./skills/proxy-optimizer) | proxy-management | Test your proxies against a specific target site, find blocked IPs by country/ASN/subnet, and replace exactly those |
-| [`scraper`](./skills/scraper) | scraping | Build production-ready Playwright scrapers (Python or Node.js) with proxy support, stealth mode, and data storage |
+| [`scraper`](./skills/scraper) | scraping | Build production-ready Playwright scrapers (Python or Node.js) with proxy support, an optional patchright browser, and data storage |
 | [`spend-audit`](./skills/spend-audit) | cost-optimization | Read-only audit of what you pay for vs. what you use, with dollar-quantified right-sizing recommendations |
 
 ## What is a skill?
