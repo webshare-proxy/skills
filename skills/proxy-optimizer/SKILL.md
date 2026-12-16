@@ -1,6 +1,6 @@
 ---
 name: proxy-optimizer
-version: "2.1"
+version: "2.2"
 description: >
   Optimize your Webshare proxy pool for a specific target website. Tests all
   proxies against the target, identifies blocked IPs by country/ASN/subnet
@@ -9,7 +9,7 @@ description: >
   target, or when you want to tune your proxy pool. Invoke with a target URL
   as argument.
 license: MIT
-allowed-tools: Read, Write, Bash(webshare *), Bash(python *), Bash(python3 *)
+allowed-tools: Read, Write, Bash(webshare whoami *), Bash(webshare plans *), Bash(webshare proxies list *), Bash(python scripts/optimize_proxies.py *), Bash(python3 scripts/optimize_proxies.py *)
 argument-hint: "[target-url]"
 metadata:
   category: proxy-management

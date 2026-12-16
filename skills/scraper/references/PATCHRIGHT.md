@@ -49,7 +49,7 @@ except ImportError:
 
 ```bash
 npm install patchright
-npx patchright install chromium
+npx --no patchright install chromium   # the copy npm just installed
 ```
 
 Drop-in replacement -- just change the require:

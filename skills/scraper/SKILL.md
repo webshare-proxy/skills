@@ -1,6 +1,6 @@
 ---
 name: scraper
-version: "1.2"
+version: "1.3"
 description: >
   Create web scraper scripts using Playwright. Use when the user wants to scrape a website,
   extract data from web pages, build a scraping pipeline, initialize a scraping project,
@@ -8,7 +8,7 @@ description: >
   Handles proxy configuration, stealth mode with patchright, and data export to CSV, JSON,
   or database.
 license: MIT
-allowed-tools: Read, Write, Edit, Grep, Glob, Bash(npm *), Bash(npx *), Bash(pip *), Bash(pip3 *), Bash(python *), Bash(python3 *), Bash(node *), Bash(mkdir *), Bash(ls *), Bash(webshare *)
+allowed-tools: Read, Write, Edit, Grep, Glob, Bash(mkdir *), Bash(ls *), Bash(python scripts/init_project.py *), Bash(python3 scripts/init_project.py *), Bash(webshare whoami *), Bash(webshare proxies download *), Bash(webshare proxy-url *)
 argument-hint: "[url]"
 metadata:
   category: scraping
@@ -47,6 +47,9 @@ CLI provides them).
 **Will not do:** bypass CAPTCHAs or logins for you, scrape in violation of a
 site's terms, or manage your proxy account — that's `proxy-manager`.
 
+**Asks first:** installing packages and running the generated scraper aren't
+pre-approved, so Claude Code asks the user before each.
+
 ## Prerequisites Check
 
 Before doing anything, verify the user has what they need:
@@ -55,7 +58,7 @@ Before doing anything, verify the user has what they need:
    to use them. If not available, tell the user:
    ```
    You need the Playwright MCP server installed. Add it to your Claude Code configuration:
-   claude mcp add playwright -- npx @playwright/mcp@latest
+   claude mcp add playwright -- npx -y @playwright/mcp@0.0.87
    ```
 
 2. **Proxies** - Recommended for production scraping. Ask if they have proxies configured.

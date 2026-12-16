@@ -1,6 +1,6 @@
 ---
 name: proxy-manager
-version: "2.1"
+version: "2.2"
 description: >
   Manage Webshare proxies with the webshare CLI or the Webshare MCP: list
   active proxies, dump the proxy list to a file, refresh rotating pools, read
@@ -9,7 +9,7 @@ description: >
   more proxies. Use when the user wants to work with webshare.io proxies —
   not scraping, just provisioning and ops.
 license: MIT
-allowed-tools: Read, Write, Edit, Bash(webshare whoami *), Bash(webshare account *), Bash(webshare ip *), Bash(webshare plans *), Bash(webshare proxies list *), Bash(webshare proxies download *), Bash(webshare proxies replaced *), Bash(webshare proxy-url *), Bash(webshare config show *), Bash(webshare ipauth list *), Bash(webshare stats *), Bash(webshare activity *), Bash(webshare transactions *), Bash(webshare subusers list *), Bash(webshare notifications list *), Bash(python *), Bash(python3 *), Bash(open *), Bash(xdg-open *)
+allowed-tools: Read, Write, Edit, Bash(webshare whoami *), Bash(webshare account *), Bash(webshare ip *), Bash(webshare plans *), Bash(webshare proxies list *), Bash(webshare proxies download *), Bash(webshare proxies replaced *), Bash(webshare proxy-url *), Bash(webshare config show *), Bash(webshare ipauth list *), Bash(webshare stats *), Bash(webshare activity *), Bash(webshare transactions *), Bash(webshare subusers list *), Bash(webshare notifications list *), Bash(python scripts/express_checkout.py *), Bash(python3 scripts/express_checkout.py *), Bash(open *), Bash(xdg-open *)
 argument-hint: "[action]"
 metadata:
   category: proxy-management
