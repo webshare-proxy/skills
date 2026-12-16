@@ -1,6 +1,6 @@
 ---
 name: proxy-optimizer
-version: "2.0"
+version: "2.1"
 description: >
   Optimize your Webshare proxy pool for a specific target website. Tests all
   proxies against the target, identifies blocked IPs by country/ASN/subnet
@@ -18,10 +18,10 @@ metadata:
     in a plan against the site you care about, maps the failures to
     countries, ASNs and /24 subnets to expose patterns ("this ASN is 100%
     blocked here"), and then walks you through replacing exactly the blocked
-    IPs — dry-run first, explicit confirmation, and a re-test to prove the
-    fix. Plan and proxy data come from the webshare CLI; the targeted
-    replacement itself runs through the Webshare MCP, since per-IP
-    replacement is not in the CLI yet.
+    IPs with ones from networks that passed: dry-run first, explicit
+    confirmation, and a re-test to prove the fix. Plan and proxy data come
+    from the webshare CLI; the targeted replacement itself runs through the
+    Webshare MCP, since per-IP replacement is not in the CLI yet.
   tags: [proxies, blocking, replacement, asn, scraping-targets]
   install: npx skills add webshare-proxy/skills --skill proxy-optimizer
   example-prompts:
@@ -52,15 +52,20 @@ blocked IPs.
 
 **Needs:**
 
-1. The `webshare` CLI (`brew install webshare-proxy/tap/webshare`) with
-   `WEBSHARE_API_KEY` exported — the script pulls plans and proxies through
-   it. Verify with `webshare whoami`.
-2. Python 3.10+.
-3. For the replacement step only: the Webshare MCP server connected
-   (`claude mcp add --transport http webshare https://mcp.webshare.io/ -H
-   "Authorization: Token $WEBSHARE_API_KEY"`) and an active paid plan with
-   replacement credits. Targeted per-IP replacement is not in the CLI yet,
-   so the MCP's `create_proxy_replacement` is used for exactly this step.
+1. For testing, either:
+   - **The `webshare` CLI and Python 3.10+** (the full test). Install the CLI
+     with `brew install webshare-proxy/tap/webshare`, sign in with
+     `webshare login` (or export `WEBSHARE_API_KEY`), and check with
+     `webshare whoami`.
+   - **Only the Webshare MCP**, when there is no CLI or shell (for example
+     in the Claude apps). Its `test_proxies` tool tests up to 25 proxies an
+     hour against a target URL, so this is a sample, not the whole pool.
+2. For the replacement step: the Webshare MCP and an active paid plan with
+   replacement credits. Installed as a plugin, this skill brings the MCP
+   with it; otherwise connect it with
+   `claude mcp add --transport http webshare https://mcp.webshare.io/` and
+   sign in through `/mcp`. Per-IP replacement is not in the CLI yet, so the
+   MCP's `create_proxy_replacement` does this step.
 
 **Will not do:**
 
@@ -72,13 +77,15 @@ blocked IPs.
 
 ## Workflow
 
-### Step 1: Check proxy count and ask about sampling
-
-Find the plan and its size:
+### Step 1: Pick the plan and the sample size
 
 ```bash
 webshare plans list --json
 ```
+
+If more than one plan is active, show them (id, type, proxy count) and ask
+which one to optimize. Pass that id as `--plan-id` in Step 2; the script
+refuses to guess when there are several.
 
 If the plan has more than 50 proxies, ask the user:
 
@@ -96,13 +103,21 @@ If 50 or fewer, skip this question and test all.
 Run the script from this skill's directory:
 
 ```bash
-python3 scripts/optimize_proxies.py --target <TARGET_URL> --workers 10 --timeout 15
+python3 scripts/optimize_proxies.py --target <TARGET_URL> --plan-id <PLAN_ID> --workers 10 --timeout 15
 ```
 
-If the user chose a sample, add `--sample N`. To pin a plan, add
-`--plan-id <id>`. The script pulls the plan and proxy list via the
-`webshare` CLI, outputs progress to stderr and structured JSON to stdout.
-Parse the JSON output.
+If the user chose a sample, add `--sample N`. The script pulls the plan and
+its full proxy list via the `webshare` CLI, prints progress to stderr and
+structured JSON to stdout. Parse the JSON output.
+
+**Without the CLI**, test through the MCP instead: call `test_proxies` with
+the `plan_id`, the `target_url`, and either `count` or a
+`proxy_address__in` list (at most 25 proxies an hour with a target URL).
+If it comes back `pending`, follow its `test_id` with `get_proxy_test`
+rather than calling `test_proxies` again. Get each tested proxy's country
+and ASN from `list_proxies` (`proxy_address__in`), then group the failures
+by country, ASN and /24 subnet yourself, the way the script would. Tell the
+user the result covers only the proxies tested.
 
 ### Step 3: Report findings
 
@@ -144,40 +159,51 @@ and latency from the `raw_results` in the JSON output. For example:
 Then ask: **"Replace these proxies? (dry run first)"**
 
 If the user says no or wants to skip some, respect that. Only proceed with
-the IPs they confirm.
+the IPs they confirm, and drop the others from `to_replace`.
 
 ### Step 5: Dry-run replacement
 
-If there are failures AND the user has replacement credits, execute a dry-run
-replacement using the Webshare MCP.
+If there are failures AND the plan has replacement credits, dry-run each
+entry in the script's `recommendations.mcp_actions`. The script has already
+capped the list at the available credits, worst-blocked networks first, and
+split it into one call per country, because the tool takes one destination
+per call.
 
-Use the `create_proxy_replacement` MCP tool with the parameters from the
-script's `recommendations.mcp_actions` output:
+Call `create_proxy_replacement` with each action's `params` as they are:
 
-- `plan_id`: from the script output
-- `to_replace`: `{"type": "ip_address", "ip_addresses": [<failed IPs>]}`
-- `replace_with`: `[{"type": "any"}]`
+- `plan_id`: the plan being optimized. Credits come off this plan.
+- `to_replace`: the failing IPs, comma-separated (`"1.2.3.4,5.6.7.8"`)
+- `replace_with`: one value, the first of `replace_with_candidates`
 - `dry_run`: `true`
+
+`replace_with_candidates` lists, in order, ASNs whose proxies all passed in
+that country (`"AS7922"`), then the country itself (`"US"`). If a dry run
+fails, or returns fewer `proxies_added` than `proxies_removed`, retry the
+dry run with the next candidate. If none fills it, `"any"` will, but it can
+move proxies to other countries: ask the user before using it.
 
 Present the dry-run results:
 
 ```
 Dry-run preview:
-- Proxies to remove: <count>
-- Proxies to add: <count>
+- ZA: replace 2 proxies with AS64500 (2 available)
+- GB: replace 1 proxy with GB (1 available)
 
-Proceed with replacement? (This will use <N> replacement credits)
+Proceed with replacement? (This will use 3 replacement credits)
 ```
 
 ### Step 6: Execute replacement (requires user confirmation)
 
 **CRITICAL: Always ask the user for explicit confirmation before executing.**
 
-If the user confirms, call `create_proxy_replacement` again with
-`dry_run: false`.
+If the user confirms, call `create_proxy_replacement` again for each action,
+with the `replace_with` value whose dry run passed and `dry_run: false`.
 
-Then poll `get_proxy_replacement` with the returned `id` until `state` is
-`completed` or `failed`.
+The call waits up to 30 seconds. If the returned `state` is still
+`validating` or `pending`, follow the returned `id` with
+`get_proxy_replacement` (pass the same `plan_id`) until it is `completed` or
+`failed`. Never repeat `create_proxy_replacement` to check on it: that
+submits a second replacement.
 
 ### Step 7: Verify
 
@@ -200,16 +226,18 @@ After:  Y% success rate (M failures)
    replacements require credits (available on paid plans).
 4. **If all proxies pass**, say so and stop. Don't suggest unnecessary
    replacements.
-5. **Limit replacements to available credits.** If 20 proxies failed but only
-   10 credits are available, prioritize replacing proxies in the
-   worst-performing ASNs/subnets first.
+5. **Stay within the credits.** When more proxies failed than the plan has
+   credits for, the script keeps the worst-blocked ASNs and subnets and
+   reports `total_ips_to_replace` against `ips_within_credits`. Tell the
+   user how many were left out.
 
 ## Troubleshooting
 
 - **`webshare` CLI not found**: `brew install webshare-proxy/tap/webshare`
   or download from https://github.com/webshare-proxy/webshare-cli/releases
-- **`WEBSHARE_API_KEY` not set**: `export WEBSHARE_API_KEY="..."` — generate
-  one at https://dashboard.webshare.io/userapi/keys
+- **Not signed in**: run `webshare login` (opens the browser), or export
+  `WEBSHARE_API_KEY` with a key from https://dashboard.webshare.io/userapi/keys
+- **"several active plans"**: rerun the script with `--plan-id`
 - **No active plan found**: User needs an active Webshare subscription
 - **0 replacement credits**: Available on paid plans only; user may need to
   upgrade

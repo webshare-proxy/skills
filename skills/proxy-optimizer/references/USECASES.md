@@ -10,10 +10,10 @@
 3. Maps failures to countries, ASNs, and /24 subnets
 4. Identifies patterns (e.g., "ASN 36352 is 100% blocked on this site")
 5. Shows you exactly which proxies are failing and why
-6. Replaces them via `create_proxy_replacement` (with dry-run confirmation)
+6. Replaces them via `create_proxy_replacement` with proxies from networks that passed, one call per country, with dry-run confirmation
 7. Re-tests to verify the fix
 
-**Data via the webshare CLI** (`plans list`, `proxies list`); **MCP tools used for replacement**: `create_proxy_replacement`, `get_proxy_replacement`
+**Data via the webshare CLI** (`plans list`, `proxies list`); **MCP tools used for replacement**: `create_proxy_replacement`, `get_proxy_replacement`. Without the CLI, `test_proxies` tests a sample of up to 25 proxies an hour.
 
 ### Example
 
@@ -46,7 +46,7 @@ Failed proxies: 3
 Problem countries: ZA (100.0%), GB (50.0%)
 Problem ASNs: Xneelo (100.0%), Getechbrothers, Mb (50.0%)
 
-Recommended MCP action: replace 3 proxies (10 credits available)
+Recommended MCP action: replace 3 of 3 failing proxies (10 credits available)
 ```
 
 The agent asks if you want to see which proxies are failing:
@@ -70,8 +70,7 @@ The agent does a dry run first:
 
 ```
 > Dry-run preview:
->   Proxies to remove: 2
->   Proxies to add: 2
+>   ZA: replace 2 proxies with AS64500 (2 available)
 >   Credits to use: 2
 >
 > Proceed with replacement? [y/n]
